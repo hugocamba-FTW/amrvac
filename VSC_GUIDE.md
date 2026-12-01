@@ -167,9 +167,12 @@ source $VSC_DATA/venv-viz/bin/activate
 python3 check_dat.py output/MHD3A_l5t3_ct/MHD3A_l5t3_ct0014.dat
 ```
 
-The important warning signs are `|B| max` orders of magnitude above the
-initial `0.015`, velocities or Alfven speeds exploding in floor-density
-cells, and `trc/rho` outside the physical `0..1` range.
+The important warning signs are `|B| max` growing far beyond what compression
+can plausibly explain (especially in floor-density cells), velocities or
+Alfven speeds exploding, the timestep collapsing, and `trc/rho` far outside
+the physical `0..1` range. Moderate magnetic amplification and small tracer
+overshoots are expected in a compressive, high-order scheme; compare the CT
+and Linde pair rather than applying a single hard threshold.
 
 Decision rules:
 

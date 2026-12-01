@@ -64,6 +64,8 @@ def main():
     if ('amrvac', 'trc1') in ds.field_list:
         trc = field_data(ad, 'trc1')
         tracer_frac = trc / rho
+        out.append('trc min/max = %.3e / %.3e (density-weighted cloud tracer)' %
+                   (trc.min(), trc.max()))
         out.append('trc/rho min/max = %.3e / %.3e (physical range 0..1)' %
                    (tracer_frac.min(), tracer_frac.max()))
     else:
