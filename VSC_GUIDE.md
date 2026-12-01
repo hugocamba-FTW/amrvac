@@ -118,7 +118,10 @@ sbatch job_test.slurm MHD3A_test_linde.par   # Linde smoke test
 
 Both are level 4 and run to `t=0.5` (about `0.17 t_cc`). Success means
 `Finished AMRVAC` in the Slurm output and `.dat` + `.vtu` snapshots in the
-corresponding `output/` directory.
+corresponding `output/` directory. The script requests 8 cores so it can
+backfill into small gaps; if batch is full, `-p interactive` is also suitable
+for these short tests, but concurrent interactive jobs are serialized by the
+per-user CPU QoS.
 
 The CT smoke test only proves that the code starts and writes output. It is
 not evidence that CT is stable at production-relevant resolution or time.
@@ -144,21 +147,30 @@ units and `max_blocks=2000`.
 Recommended sequence:
 
 ```bash
-# level-5 gate: cheap, one node per method
-sbatch --nodes=1 --ntasks-per-node=72 --time=1:00:00 \
+# level-5 gate: cheap. Small allocations backfill much more reliably on wice.
+sbatch --ntasks-per-node=8 --time=4:00:00 \
   job_run.slurm MHD3A_l5t3_ct.par
-sbatch --nodes=1 --ntasks-per-node=72 --time=1:00:00 \
+sbatch --ntasks-per-node=8 --time=4:00:00 \
   job_run.slurm MHD3A_l5t3_linde.par
 ```
+
+Increase `--ntasks-per-node` and reduce `--time` only when the batch queue has
+suitable free nodes. A full-node 72-core allocation is efficient once running
+but can wait for days on a fragmented or reservation-heavy queue. If batch is
+full, one 8-core gate job at a time can instead use `-p interactive`.
 
 If level 5 completes and the comparison looks sane, run the level-6 gate:
 
 ```bash
-sbatch --nodes=2 --ntasks-per-node=72 --time=3:00:00 \
+sbatch --ntasks-per-node=36 --time=8:00:00 \
   job_run.slurm MHD3A_l6t3_ct.par
-sbatch --nodes=2 --ntasks-per-node=72 --time=3:00:00 \
+sbatch --ntasks-per-node=36 --time=8:00:00 \
   job_run.slurm MHD3A_l6t3_linde.par
 ```
+
+These core counts and walltimes are starting points, not validated performance
+requirements. Measure the level-5 runtime first and rescale the level-6 request
+before submitting it.
 
 Numerical-health probe for the final or crash-time snapshot:
 
