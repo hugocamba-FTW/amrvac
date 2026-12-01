@@ -3,7 +3,7 @@
 #SBATCH -t 00:30:00
 #SBATCH --cluster=wice
 #SBATCH --nodes=1
-#SBATCH --ntasks-per-node=36
+#SBATCH --ntasks-per-node=8
 #SBATCH --mail-type=FAIL,BEGIN,END
 #SBATCH --mail-user=youremailadres@student.kuleuven.be
 #SBATCH -A lp_edu_amrvac
