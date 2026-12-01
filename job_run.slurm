@@ -5,7 +5,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=72
 #SBATCH --mail-type=FAIL,BEGIN,END
-#SBATCH --mail-user=youremailadres@student.kuleuven.be
+#SBATCH --mail-user=hugofcamba@gmail.com
 #SBATCH -A lp_edu_amrvac
 
 # Production run. Pass the par file as argument:

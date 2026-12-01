@@ -5,7 +5,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=8
 #SBATCH --mail-type=FAIL,BEGIN,END
-#SBATCH --mail-user=youremailadres@student.kuleuven.be
+#SBATCH --mail-user=hugofcamba@gmail.com
 #SBATCH -A lp_edu_amrvac
 
 # Smoke test. Pass a par file as argument, e.g.:
