@@ -43,7 +43,11 @@ contains
   subroutine usr_init()
 
     call usr_params_read(par_files)
-    call set_coordinate_system("Cartesian_3D")
+    if (ndim == 3) then
+       call set_coordinate_system("Cartesian_3D")
+    else
+       call set_coordinate_system("Cartesian_2.5D")
+    end if
 
     usr_set_parameters         => initglobaldata_usr
     usr_init_one_grid          => initonegrid_usr
@@ -100,18 +104,14 @@ contains
     ! setup medium
     call randgauss(ixI^L, g1, g2)
     call randgauss(ixI^L, g3, g4)
-    {^IFTHREED
     call randgauss(ixI^L, g5, g6)
-    }
 
     p_w = rho_w * T_w
 
     w(ixO^S,rho_)   = rho_w
     w(ixO^S,mom(1)) = v_w + g1(ixO^S) * sig_w
     w(ixO^S,mom(2)) = g2(ixO^S) * sig_w
-    {^IFTHREED
     w(ixO^S,mom(3)) = g5(ixO^S) * sig_w
-    }
     w(ixO^S,p_) = p_w
     w(ixO^S,tracer(1)) = 0.0d0
     if (stagger_grid) then
@@ -135,9 +135,7 @@ contains
       w(ixO^S,rho_)   = rho_cl
       w(ixO^S,mom(1)) = g3(ixO^S) * sig_cl
       w(ixO^S,mom(2)) = g4(ixO^S) * sig_cl
-      {^IFTHREED
       w(ixO^S,mom(3)) = g6(ixO^S) * sig_cl
-      }
       w(ixO^S,p_) = p_cl
       w(ixO^S,tracer(1)) = 1.0d0
     end where
@@ -200,9 +198,7 @@ contains
       w(ixO^S,rho_)   = rho_w
       w(ixO^S,mom(1)) = v_w
       w(ixO^S,mom(2)) = 0.0d0
-      {^IFTHREED
       w(ixO^S,mom(3)) = 0.0d0
-      }
       w(ixO^S,p_) = p_w
       w(ixO^S,mag(:)) = 0.0d0
       w(ixO^S,mag(Bdir)) = B0
@@ -278,8 +274,8 @@ contains
 
     ! uniform background state (primitive), then convert
     wbg = 0.0d0
-    wbg(ixI^S,rho_) = rho_w
-    wbg(ixI^S,p_)   = rho_w * T_w
+    wbg(ixI^S,rho_) = w(ixI^S,rho_)
+    wbg(ixI^S,p_)   = w(ixI^S,rho_) * T_w
     call mhd_to_conserved(ixI^L, ixI^L, wbg, x)
 
     ! cooling rate of that state = heating needed for equilibrium

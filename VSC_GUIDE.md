@@ -1,23 +1,27 @@
-# Running the coldclouds MHD suite on the VSC (KU Leuven)
+# Running the coldclouds 3D MHD suite on the VSC (KU Leuven)
 
-Step-by-step guide, validated end-to-end. Everything below follows the course
-instructions (`infoforVSCruns2026-1.pdf`) adapted to this repo. Commands are
-meant to be copy-pasted in order.
+Step-by-step guide for the wice cluster, updated after the first VSC campaign
+and the local 2.5D solver audit. Commands are meant to be copy-pasted in order.
 
-Conventions used throughout:
-- cluster: **wice** (never compile or run on the login node!)
+Conventions:
+
+- cluster: **wice** — never compile or run on the login node
 - account: **lp_edu_amrvac**
-- AMRVAC version: **amrvac3.3** branch of the official repo
+- AMRVAC: **amrvac3.3**, pinned to commit
+  `ecd567316666a1b60b914e0c5e88ab051ad44f5b`
 - run directory: `$VSC_DATA/coldclouds_mhd`
+
+The pin matters because amrvac3.3 is a moving development branch. The
+`usr_special_bc` interface changed during 3.3; this repo uses the newer
+`qdt` interface and will not compile against older 3.3 checkouts.
 
 ---
 
-## 0. One-time setup (skip if already done)
+## 0. One-time setup
 
-On the login node (ondemand → "login server shell" app):
+On the login node (ondemand → "login server shell"):
 
 ```bash
-# .bashrc additions (from the course PDF) — do this once
 cat >> ~/.bashrc << 'EOF'
 
 export AMRVAC_DIR="$HOME/amrvac"
@@ -31,196 +35,243 @@ alias myjobs="squeue -M wice"
 EOF
 source ~/.bashrc
 
-# install MPI-AMRVAC (once)
 cd $HOME
-git clone https://github.com/amrvac/amrvac.git
+if [ ! -d amrvac/.git ]; then
+  git clone https://github.com/amrvac/amrvac.git
+fi
 cd amrvac
-git checkout amrvac3.3
+git fetch origin
+git checkout ecd567316666a1b60b914e0c5e88ab051ad44f5b
 ```
 
-## 1. Get the coldclouds files onto the cluster
+If `$HOME/amrvac` already exists and is not a git checkout, move it aside or
+use a fresh directory and update `AMRVAC_DIR` consistently.
 
-On the login node:
+## 1. Get the coldclouds files onto the cluster
 
 ```bash
 mkdir -p $VSC_DATA/coldclouds_mhd
 cd $VSC_DATA/coldclouds_mhd
 ```
 
-Then copy the content of `mhd/Fl10/` from the coldclouds repo (branch
-`devin/mhd-runs`) into this directory: `mod_usr.t`, `makefile`, and the
-`MHD*.par` files. Two ways:
-
-**Option A — git clone (needs GitHub access to the private repo):**
+The coldclouds repo is private, so the supported no-credentials transport is
+the public orphan branch `coldclouds-vsc-files` in the public
+`hugocamba-FTW/amrvac` fork:
 
 ```bash
-module load git  # if git is not available by default
-# use a personal access token as password when asked.
-# NOTE: use a fresh private temp dir (never a fixed /tmp path on a shared
-# login node — another user could pre-create it with malicious content):
 TMPD=$(mktemp -d)
-git clone --branch devin/mhd-runs https://github.com/hugocamba-FTW/coldclouds.git "$TMPD/cc"
-cp "$TMPD"/cc/mhd/Fl10/* $VSC_DATA/coldclouds_mhd/
-cp "$TMPD"/cc/run_series.sh $VSC_DATA/coldclouds_mhd/
-cp "$TMPD"/cc/vsc/{job_test.slurm,job_run.slurm,job_viz.slurm,viz_yt.py} $VSC_DATA/coldclouds_mhd/
+git clone --depth 1 -b coldclouds-vsc-files \
+  https://github.com/hugocamba-FTW/amrvac.git "$TMPD/vscfiles"
+cp "$TMPD"/vscfiles/* $VSC_DATA/coldclouds_mhd/
 rm -rf "$TMPD"
 ```
 
-**Option B — upload through the ondemand Files tab:**
-browse to `$VSC_DATA/coldclouds_mhd` in the Files app and upload the files
-from your laptop (select all files inside `mhd/Fl10`, plus `job_test.slurm`,
-`job_run.slurm`, `job_viz.slurm` and `viz_yt.py` from `vsc/`).
+Alternatively, with GitHub credentials for the private repo, copy
+`mhd/Fl10/{mod_usr.t,makefile,MHD*.par}`, `run_series.sh`, and all of `vsc/`
+from the integration branch into `$VSC_DATA/coldclouds_mhd`.
 
-## 2. Compile (interactive session on wice)
+Do not paste large files into the browser shell: the ondemand shell corrupts
+long pasted payloads. Use git or the Files app editor/upload instead.
 
-Compilation must happen on wice, not on the login node. Ask for an
-interactive session — either via the ondemand interactive app (choose
-partition **batch**, account **lp_edu_amrvac**) or from a login-node shell:
+## 2. Compile on wice
+
+Compilation must happen on wice. The batch route is simplest:
 
 ```bash
-srun --nodes=1 --ntasks-per-node=8 -t 1:00:00 -A lp_edu_amrvac --cluster=wice --pty bash -l
+cd $VSC_DATA/coldclouds_mhd
+sbatch job_build.slurm
 ```
 
-Once the session starts:
+Check completion:
 
 ```bash
+myjobs
+tail -20 build.log     # after the job finishes; success ends in BUILD OK
+ls -lh amrvac
+```
+
+Interactive equivalent:
+
+```bash
+srun --nodes=1 --ntasks-per-node=8 -t 1:00:00 \
+  -A lp_edu_amrvac --cluster=wice --pty bash -l
 module load cluster/wice/batch
 module load foss/2025a
 cd $VSC_DATA/coldclouds_mhd
 export AMRVAC_DIR=$HOME/amrvac
-touch amrvac.h     # needed once, the makefile's parallel build can race otherwise
+touch amrvac.h
 make -j8
 ```
 
-This takes several minutes (it builds the whole libamrvac library once).
-Success = an executable called `amrvac` appears in the directory. Keep this
-interactive session open for the next step.
+The first build compiles `lib/3d3_default` and can take 15-30 minutes. Later
+builds reuse the library.
 
-## 3. Test run — directly (interactive)
+## 3. Smoke tests
 
-Still inside the interactive session:
-
-```bash
-cd $VSC_DATA/coldclouds_mhd
-mkdir -p output/MHD3A_test          # AMRVAC does not create output dirs itself
-mpirun -np 8 ./amrvac -i MHD3A_test.par 2>&1 | tee MHD3A_test.out
-```
-
-The test runs at AMR level 4 on a 64^3 base grid up to t=0.5 (≈4 Myr) and
-should finish in a few minutes. Success = last lines say
-`Finished AMRVAC` and `output/MHD3A_test/` contains `*.dat` and `*.vtu`
-snapshots plus `MHD3A_test.log`.
-
-Type `exit` to release the interactive session when done.
-
-## 4. Test run — as a batch job
-
-From the **login node** (exit any interactive session first):
+`job_test.slurm` takes the par file as an argument:
 
 ```bash
 cd $VSC_DATA/coldclouds_mhd
-sbatch job_test.slurm
+sbatch job_test.slurm MHD3A_test.par         # CT smoke test
+sbatch job_test.slurm MHD3A_test_linde.par   # Linde smoke test
 ```
 
-`job_test.slurm` (in this repo under `vsc/`, copy it next to the par files)
-runs the same test on 36 cores. Track it with `myjobs` (alias for
-`squeue -M wice`); stdout lands in `slurm-<jobid>.out`. You get mail at
-begin/end/fail if you put your address in the script.
+Both are level 4 and run to `t=0.5` (about `0.17 t_cc`). Success means
+`Finished AMRVAC` in the Slurm output and `.dat` + `.vtu` snapshots in the
+corresponding `output/` directory.
+
+The CT smoke test only proves that the code starts and writes output. It is
+not evidence that CT is stable at production-relevant resolution or time.
+
+## 4. Solver-method gate before production
+
+The 2.5D audit showed a real numerical instability: both CT flux weightings
+(`uct_contact` and `uct_hll`) crashed through magnetic-field runaway and
+timestep collapse, while the otherwise identical `typedivbfix='linde'` run
+completed `1 t_cc`. CT in a genuine 3D build is not identical to CT in 2.5D,
+so the correct conclusion is **not** “never use CT in 3D”; it is that the
+solver choice must be validated in 3D before committing production core-hours.
+
+The branch therefore contains controlled MHD3A comparisons. They differ only
+in divergence control and output name:
+
+- `MHD3A_l5t3_ct.par` vs `MHD3A_l5t3_linde.par`
+- `MHD3A_l6t3_ct.par` vs `MHD3A_l6t3_linde.par`
+
+All run to `t=2.9`, approximately `1 t_cc`, with snapshots every `0.2` code
+units and `max_blocks=2000`.
+
+Recommended sequence:
+
+```bash
+# level-5 gate: cheap, one node per method
+sbatch --nodes=1 --ntasks-per-node=72 --time=1:00:00 \
+  job_run.slurm MHD3A_l5t3_ct.par
+sbatch --nodes=1 --ntasks-per-node=72 --time=1:00:00 \
+  job_run.slurm MHD3A_l5t3_linde.par
+```
+
+If level 5 completes and the comparison looks sane, run the level-6 gate:
+
+```bash
+sbatch --nodes=2 --ntasks-per-node=72 --time=3:00:00 \
+  job_run.slurm MHD3A_l6t3_ct.par
+sbatch --nodes=2 --ntasks-per-node=72 --time=3:00:00 \
+  job_run.slurm MHD3A_l6t3_linde.par
+```
+
+Numerical-health probe for the final or crash-time snapshot:
+
+```bash
+source $VSC_DATA/venv-viz/bin/activate
+python3 check_dat.py output/MHD3A_l5t3_ct/MHD3A_l5t3_ct0014.dat
+```
+
+The important warning signs are `|B| max` orders of magnitude above the
+initial `0.015`, velocities or Alfven speeds exploding in floor-density
+cells, and `trc/rho` outside the physical `0..1` range.
+
+Decision rules:
+
+1. If CT crashes or shows runaway magnetic amplification while Linde
+   completes, use Linde for production and record the evidence.
+2. If both complete, compare physical morphology and numerical diagnostics;
+   CT is closer to the paper's constrained-transport method, while Linde is
+   more diffusive but often more robust in AMRVAC.
+3. Do not standardize the temporary brute-force knobs from the debugging
+   session (`courantpar=0.2`, raised density/pressure floors, or
+   `small_values_method='average'`) unless a controlled test shows they are
+   needed. The audited baseline is CFL 0.4, `small_values_method='replace'`,
+   `small_pressure=1e-8`, and `small_density=5e-5`.
 
 ## 5. Production runs
 
-`job_run.slurm` is the production template:
+`job_run.slurm` also takes the par file as an argument:
 
 ```bash
-# edit job_run.slurm: set PAR=MHD3A.par (or any other), adjust time/nodes
-sbatch job_run.slurm
+sbatch --nodes=2 --ntasks-per-node=72 --time=12:00:00 \
+  job_run.slurm MHD3A.par
 ```
 
-Resource guidance for the level-8, t=18 production runs (effective resolution
-up to 512^3–8192^3 depending on refinement; ~150 Myr of evolution):
+Important production caveats:
 
-| scale | nodes × tasks/node | walltime (guess) |
-|-------|--------------------|------------------|
-| first production try | 1 × 72 | 24 h |
-| production | 2–4 × 72 | 12–48 h |
-
-Start conservative; check the timestep rate (`dt_wall` lines in the `.out`
-file) after the first hour and rescale.
-
-Notes:
+- The suite pars in `mhd/Fl10/` are still the original level-8, `t=18`
+  production targets with CT. Do not launch them unchanged until the solver
+  gate in section 4 has been evaluated.
+- `max_blocks=2000` is deliberate. In this AMRVAC version several startup
+  arrays scale as `max_blocks × n_ranks`; `100000` with hundreds of ranks
+  OOM-kills a 243 GB wice node before the first timestep.
 - wice has at most **72 tasks per node**.
-- For big runs, output should go to **scratch** (parallel IO; `$VSC_DATA` IO
-  is serial). Redirect by editing `base_filename` in the par, e.g.:
-  `base_filename = '/scratch/leuven/3xx/vsc3xxxx/coldclouds_out/MHD3A/MHD3A'`
-  — scratch is wiped after 21 days, copy back what you want to keep.
-- Check quota with `myquota` (75 GB on `$VSC_DATA`).
+- For large output, use `$VSC_SCRATCH` rather than `$VSC_DATA` because scratch
+  has parallel IO. Scratch is wiped after 21 days, so copy back anything you
+  want to keep.
+- Check quota with `myquota` (`$VSC_DATA` is 75 GB).
+- Slurm command-line resource flags override `#SBATCH` lines in the script.
+  Verify important jobs after submission, especially if pasted through the
+  browser shell:
+
+```bash
+scontrol -M wice show job <jobid> | grep -E 'TimeLimit|NumNodes|NumTasks'
+```
 
 ## 6. Running several pars in one job
 
-`run_series.sh` (repo root) runs a list of pars sequentially inside one
-allocation — useful for the smaller runs. In a job script:
+`run_series.sh` runs pars sequentially inside one allocation — useful for
+small runs, not for independent production jobs:
 
 ```bash
 ./run_series.sh -n $SLURM_NTASKS -e ./amrvac MHD1N.par MHD1A.par MHD1Na.par
 ```
 
-For the big level-8 runs prefer one job per par instead (parallelism across
-jobs), submitted in a loop:
-
-```bash
-for p in MHD1N MHD1A MHD1Na MHD1Ai; do
-  sed "s/^#SBATCH --job-name=.*/#SBATCH --job-name=$p/; s/^PAR=.*/PAR=$p.par/" \
-      job_run.slurm | sbatch
-done
-```
+For production, prefer one job per par so the runs progress concurrently.
 
 ## 7. Visualization
 
-- Quick look on the cluster: Paraview is available as an ondemand app.
-- python/yt: see `vsc/viz_yt.py` in this repo — reads the `.vtu` snapshots
-  (via VTK), loads them into yt, and writes slice/projection plots. Run it
-  on the login node or copy the `.vtu` files to your laptop through the
-  ondemand Files tab and run it locally. Tested against real MHD3A_test
-  output.
+Preferred pipeline: read `.dat` snapshots directly with yt's AMRVAC frontend.
+This preserves the native AMR resolution and physical units. The older `.vtu`
+pipeline remains in `viz_yt.py`/`viz_series.py` as a fallback, but it probes
+onto a uniform grid and can under-resolve the cloud.
 
-### Rendering all snapshots in one batch job
-
-Login-node Python is too old for yt — run the viz as a batch job. The
-first run of `job_viz.slurm` builds a venv in `$VSC_DATA/venv-viz`; after
-that, jobs start rendering immediately. To render every snapshot of the
-test run in one job, create `job_viz_all.slurm` next to the par files:
+First build or update the venv:
 
 ```bash
-#!/bin/bash -l
-#SBATCH --job-name=vizall
-#SBATCH -t 01:00:00
-#SBATCH --cluster=wice
-#SBATCH --nodes=1
-#SBATCH --ntasks-per-node=4
-#SBATCH -A lp_edu_amrvac
-
-module load cluster/wice/batch 2>/dev/null
-source $VSC_DATA/venv-viz/bin/activate
-pip install -q imageio 2>/dev/null   # one-time, tiny; already present afterwards
-cd $VSC_DATA/coldclouds_mhd
-mkdir -p viz
-for VTU in output/MHD3A_test/*.vtu; do
-  python3 viz_yt.py "$VTU" --res 256 --field rho --width 4 --axis z \
-    --out "viz/$(basename $VTU .vtu)_rho" || echo "FAILED $VTU"
-done
-# series products: animated gif + side-by-side montage, fixed color scale
-python3 viz_series.py "output/MHD3A_test/*.vtu" --field rho --width 4 \
-  --axis z --res 256 --out viz/MHD3A_test_rho
-ls viz/
+sbatch job_viz.slurm
 ```
 
-then `sbatch job_viz_all.slurm`. Products in `viz/`: per-snapshot yt
-slice/projection PNGs, `MHD3A_test_rho_series.gif` (all frames, fixed
-color scale) and `MHD3A_test_rho_montage.png` (up to 5 evenly spaced
-snapshots side by side). Tunables: `--fps` for the gif speed, `--montage`
-for the panel count, `--field` any of rho, p, T, v1..v3, b1..b3, trp1.
-Note: because the course reservation is magnetic for lp_edu_amrvac, viz
-jobs may pend until the reservation window starts — that is expected.
+The first run creates `$VSC_DATA/venv-viz` with `yt`, `vtk`, `matplotlib`,
+`imageio`, and `f90nml`. Login-node Python is too old for this stack, so
+visualization should run as a batch job.
+
+Render one snapshot:
+
+```bash
+# edit DAT/FIELD/WIDTH/AXIS in job_viz.slurm first
+sbatch job_viz.slurm
+```
+
+Render a full series:
+
+```bash
+# edit SNAPSHOTS/TAG/FIELD/WIDTH/AXIS in job_viz_all.slurm first
+sbatch job_viz_all.slurm
+```
+
+Manual equivalent inside an interactive allocation:
+
+```bash
+source $VSC_DATA/venv-viz/bin/activate
+cd $VSC_DATA/coldclouds_mhd
+python3 viz_series_dat.py "output/MHD3A_test/MHD3A_test????.dat" \
+  --field nH --width 4 --axis z --out viz/MHD3A_test_nH
+```
+
+Useful options:
+
+- omit `--width` for the full 65 kpc domain; `--width 4` zooms on the cloud
+- `--kind slice` or `--kind proj`
+- `--field nH`, `vmag`, or a raw `.dat` field such as `rho`, `e`, `m1`,
+  `b1`, or `trc1`
+- `--fps` and `--montage` control the GIF speed and panel count
 
 ## Troubleshooting
 
@@ -229,5 +280,8 @@ jobs may pend until the reservation window starts — that is expected.
 | `Can't write to output directory` | `mkdir -p` the directory part of `base_filename` |
 | `ERROR for processor` in stdout | the line itself is the real error; MPI_ABORT noise after it is cleanup |
 | build fails with 0-byte `*.f` files | delete stale `*.f` in the lib dir and rebuild |
-| module conflicts | `module purge`, then load only `foss/2025a` |
-| job pending forever | check `myjobs`; course account is shared, try fewer nodes or shorter walltime |
+| `Interface mismatch in procedure pointer assignment` | wrong amrvac3.3 vintage; check out the pinned commit and delete stale `lib/*d*_default` directories |
+| startup OOM before timestep 0 | check `max_blocks`; do not use 100000 for multi-node jobs |
+| job pending with `Reservation` | course reservations attract the account; use fewer nodes, shorter walltime, or wait for the window |
+| browser shell mangles pasted commands | use git, the Files editor, or paste line-by-line; verify Slurm time limits afterward |
+| module conflicts | `module purge`, then load only the needed modules |
