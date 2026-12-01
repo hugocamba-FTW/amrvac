@@ -4,6 +4,8 @@
 #SBATCH --cluster=wice
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=8
+#SBATCH --mail-type=FAIL,BEGIN,END
+#SBATCH --mail-user=hugofcamba@gmail.com
 #SBATCH -A lp_edu_amrvac
 
 # Batch build of the 3D coldclouds binary. Submit from the login node:

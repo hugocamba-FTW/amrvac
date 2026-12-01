@@ -4,6 +4,8 @@
 #SBATCH --cluster=wice
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=4
+#SBATCH --mail-type=FAIL,BEGIN,END
+#SBATCH --mail-user=hugofcamba@gmail.com
 #SBATCH -A lp_edu_amrvac
 
 # Renders native-AMR yt plots for every .dat snapshot of a run, plus a
