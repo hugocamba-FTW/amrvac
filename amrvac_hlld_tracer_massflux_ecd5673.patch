@@ -1,0 +1,115 @@
+diff --git a/doc/par.md b/doc/par.md
+index 25b6337..4e1229b 100644
+--- a/doc/par.md
++++ b/doc/par.md
+@@ -1028,6 +1028,7 @@ sharp discontinuities. It is normally inactive with a default value -1.
+      mhd_uawsom_Bref= positive DOUBLE (physical magnetic field; default -1 selects automatic value)
+      mhd_uawsom_alfven_corr_length0= positive DOUBLE (physical length; default -1 selects automatic value)
+      mhd_hd_mom_conserve_fix= F | T
++     mhd_tracer_massflux_fix= F | T
+      typedivbfix= 'linde'|'ct'|'glm'|'powel'|'lindejanhunen'|'lindepowel'|'lindeglm'|'multigrid'|'none'
+      type_ct='uct_contact'|'uct_hll'|'average'
+      source_split_divb= F | T
+@@ -1089,6 +1090,12 @@ Maxwell stress part for momentum flux conservation fix. In the HLL, HLLC, and HL
+ scheme, the hydrodynamic momentum flux is calculated using HLL scheme. In the tvdlf
+ flux scheme, the hydrodynamic momentum flux is calculated using tvdlf scheme.
+ 
++With HLLD, setting **mhd_tracer_massflux_fix=T** makes passive tracer fluxes
++consistent with the gas mass flux: the tracer flux is the HLLD mass flux times
++the upwind reconstructed tracer concentration. This avoids inconsistencies
++that otherwise arise because tracer densities are independently fluxed with
++HLL while the gas mass density is fluxed with HLLD.
++
+ ### Magnetic field divergence fixes {#par_divbfix}
+ 
+ The upwind constrained transport methods  **typedivbfix='ct'** by Gardiner and Stone in _Journal of 
+diff --git a/src/mhd/mod_mhd_phys.t b/src/mhd/mod_mhd_phys.t
+index 338bb54..5f273f0 100644
+--- a/src/mhd/mod_mhd_phys.t
++++ b/src/mhd/mod_mhd_phys.t
+@@ -233,6 +233,8 @@ module mod_mhd_phys
+   logical, public, protected              :: mhd_semirelati_curl_E = .true.
+   !> exclude Maxwell stress flux from momentum flux (use hydrodynamic momentum flux) for conservation fix at coarse-fine block boundaries to avoid abnormal large velocity there in strong magnetic field
+   logical, public, protected              :: mhd_hd_mom_conserve_fix = .false.
++  !> use the HLLD gas mass flux for mass-following passive tracer fluxes
++  logical, public, protected              :: mhd_tracer_massflux_fix = .false.
+   !> Algebra used by the Alfven-wave reflection source.  one_dimensional_gradient
+   !> retains the original one-dimensional source; cartesian_gradient_vorticity
+   !> is the multidimensional gradient/vorticity closure.
+@@ -342,7 +344,7 @@ contains
+       mhd_uawsom_sigma, mhd_uawsom_height_dim, mhd_uawsom_zeta0, &
+       mhd_uawsom_filling_factor, mhd_uawsom_zeta_scale, &
+       mhd_uawsom_thread_radius0, mhd_uawsom_Bref, &
+-      mhd_uawsom_alfven_corr_length0, mhd_hd_mom_conserve_fix
++      mhd_uawsom_alfven_corr_length0, mhd_hd_mom_conserve_fix, mhd_tracer_massflux_fix
+ 
+     do n = 1, size(files)
+        open(unitpar, file=trim(files(n)), status="old")
+@@ -764,6 +766,11 @@ contains
+       ! for flux of tracers, using hll flux
+       flux_type(:,mag(ndir)+1:nwflux)=flux_hll
+     end if
++    if(mhd_tracer_massflux_fix) then
++      do itr=1,mhd_n_tracer
++        flux_type(:,tracer(itr))=flux_passive
++      end do
++    end if
+ 
+     if(ndim>1) then
+       if(mhd_glm) then
+diff --git a/src/mod_finite_volume.t b/src/mod_finite_volume.t
+index eca8b35..e434cd1 100644
+--- a/src/mod_finite_volume.t
++++ b/src/mod_finite_volume.t
+@@ -795,8 +795,10 @@ contains
+           do ix^DB=ixCmin^DB,ixCmax^DB\}
+             fC(ix^D,iw,ip1)=fLC(ix^D,iw)
+          {end do\}
+-        else if(flux_type(idims, iw)==flux_hll) then
+-          ! using hll flux for tracers
++        else if(flux_type(idims, iw)==flux_hll .or. &
++             flux_type(idims, iw)==flux_passive) then
++          ! using hll flux for tracers by default; flux_passive is replaced
++          ! below by a mass-flux-consistent passive scalar flux
+          {!dir$ ivdep
+           do ix^DB=ixCmin^DB,ixCmax^DB\}
+             fC(ix^D,iw,ip1)=(sR(ix^D,ii)*fLC(ix^D,iw)-sL(ix^D,ii)*fRC(ix^D,iw) &
+@@ -827,6 +829,24 @@ contains
+         end if
+       end do
+ 
++      ! Passive scalar densities must be advected by the same mass flux as
++      ! the gas.  An independent HLL scalar flux is inconsistent with the
++      ! HLLD mass flux and can create unbounded scalar concentrations.  Use
++      ! the HLLD mass flux and the upwind reconstructed scalar concentration.
++      do iw=iws,iwe
++        if(flux_type(idims, iw)==flux_passive) then
++         {do ix^DB=ixCmin^DB,ixCmax^DB\}
++            if(fC(ix^D,rho_,ip1)>=zero) then
++              fC(ix^D,iw,ip1)=fC(ix^D,rho_,ip1)*wLC(ix^D,iw)/&
++                   max(wLC(ix^D,rho_),smalldouble)
++            else
++              fC(ix^D,iw,ip1)=fC(ix^D,rho_,ip1)*wRC(ix^D,iw)/&
++                   max(wRC(ix^D,rho_),smalldouble)
++            end if
++         {end do\}
++        end if
++      end do
++
+       end associate
+     end subroutine get_Riemann_flux_hlld
+ 
+diff --git a/src/physics/mod_physics.t b/src/physics/mod_physics.t
+index cafda99..36ed275 100644
+--- a/src/physics/mod_physics.t
++++ b/src/physics/mod_physics.t
+@@ -30,6 +30,9 @@ module mod_physics
+   integer, parameter   :: flux_special        = 3
+   !> Indicates the flux should be treated with hll
+   integer, parameter   :: flux_hll        = 4
++  !> Indicates a passive scalar density whose HLLD flux must be consistent
++  !> with the gas mass flux
++  integer, parameter   :: flux_passive    = 5
+   !> extra ghost cells in the transverse dimensions for fluxes of CT
+   integer :: transverse_ghost_cells = 0
+ 

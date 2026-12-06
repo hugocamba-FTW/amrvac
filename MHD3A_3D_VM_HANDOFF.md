@@ -49,9 +49,10 @@ Therefore:
 - avoid memory-heavy browser/visualization work while a run is active.
 
 A quick test in the VSC session's 31 GB VM illustrated the problem: a level-5
-4-rank copy with `max_blocks=2000` was SIGKILLed during startup, while a
-`max_blocks=500` variant SIGFPEd during initial grid construction before any
-useful evolution. Do not treat ad-hoc `max_blocks` reductions as validated.
+4-rank copy with `max_blocks=2000` was SIGKILLed during startup. An additional
+reduced-`max_blocks` experiment also failed before useful evolution, so no
+level-5 VM configuration is currently validated. Do not treat ad-hoc
+`max_blocks` reductions as safe or validated.
 
 ## 3. Validated facts you must preserve
 
