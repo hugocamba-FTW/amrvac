@@ -16,7 +16,13 @@
 # memory per rank moderate. The two-day limit is deliberate: longer jobs are blocked by
 # future reservations. If a run hits the limit, restart it from the latest .dat snapshot.
 
-PAR="${1:?usage: sbatch job_l8.slurm <par-file>}"
+PAR="$1"
+if [ -z "$PAR" ]; then
+  echo "usage: sbatch job_l8.slurm <par-file> [extra amrvac args]"
+  exit 1
+fi
+shift
+EXTRA_ARGS="$@"
 
 module load foss/2025a
 cd $VSC_DATA/coldclouds_mhd
@@ -39,4 +45,4 @@ mkdir -p "$(dirname "$BASE")"
 
 echo "Running $PAR with $SLURM_NTASKS ranks on $SLURM_JOB_NUM_NODES nodes"
 echo "Output prefix: $BASE"
-mpirun -np $SLURM_NTASKS ./amrvac -i "$PAR"
+mpirun -np $SLURM_NTASKS ./amrvac -i "$PAR" $EXTRA_ARGS
