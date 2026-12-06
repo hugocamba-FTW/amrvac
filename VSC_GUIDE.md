@@ -2,6 +2,8 @@
 
 Step-by-step guide for the wice cluster, updated after the first VSC campaign
 and the local 2.5D solver audit. Commands are meant to be copy-pasted in order.
+For the detailed operational replication checklist, use
+`VSC_REPLICATION_GUIDE.md` in this directory.
 
 Conventions:
 
