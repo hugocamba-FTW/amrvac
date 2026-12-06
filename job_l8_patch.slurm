@@ -1,6 +1,6 @@
 #!/bin/bash -l
 #SBATCH --job-name=cc_l8p
-#SBATCH -t 2-00:00:00
+#SBATCH -t 12:00:00
 #SBATCH --partition=batch_icelake_long
 #SBATCH --cluster=wice
 #SBATCH --ntasks=480
@@ -16,8 +16,9 @@
 #   MHD3Ai: Ice Lake, 480 tasks (highest memory risk, 3.4 GB/cpu nodes)
 #   MHD3Aa: Ice Lake, 384 tasks
 #   MHD3A:  Sapphire Rapids, 480 tasks (lowest memory risk)
-# Command-line sbatch resource flags override the defaults; use the same
-# resources with -resume after a walltime interruption.
+# The 12-hour default improves backfill and may already suffice at this
+# rank count; use the same resources with -resume after a walltime
+# interruption. Command-line sbatch resource flags override the defaults.
 
 PAR="$1"
 if [ -z "$PAR" ]; then
