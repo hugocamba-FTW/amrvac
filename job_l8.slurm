@@ -1,6 +1,6 @@
 #!/bin/bash -l
 #SBATCH --job-name=cc_l8
-#SBATCH -t 7-00:00:00
+#SBATCH -t 2-00:00:00
 #SBATCH --partition=batch_icelake_long
 #SBATCH --cluster=wice
 #SBATCH --nodes=10
@@ -13,7 +13,8 @@
 #   sbatch job_l8.slurm MHD3A_l8t4cc_linde.par
 # Uses 80 MPI ranks spread as 8 cores over 10 nodes. This fits the fragmented
 # wice batch_icelake_long queue much better than requiring full 72-core nodes, while keeping
-# memory per rank moderate.
+# memory per rank moderate. The two-day limit is deliberate: longer jobs are blocked by
+# future reservations. If a run hits the limit, restart it from the latest .dat snapshot.
 
 PAR="${1:?usage: sbatch job_l8.slurm <par-file>}"
 
