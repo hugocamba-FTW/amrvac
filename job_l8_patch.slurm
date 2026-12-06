@@ -4,6 +4,7 @@
 #SBATCH --partition=batch_icelake_long
 #SBATCH --cluster=wice
 #SBATCH --ntasks=288
+#SBATCH --spread-job
 #SBATCH --mail-type=FAIL,BEGIN,END
 #SBATCH --mail-user=hugofcamba@gmail.com
 #SBATCH -A lp_edu_amrvac
