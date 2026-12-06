@@ -201,26 +201,67 @@ Decision rules:
 
 ## 5. Production runs
 
-`job_run.slurm` also takes the par file as an argument:
+The level-5 3D solver gate was evaluated on wice on 2026-12-01. CT crashed at
+`t=1.63` through the same small-value/timestep-collapse mechanism seen in 2.5D;
+the otherwise identical Linde run completed `t=2.9`. The validated production
+choice for this AMRVAC/setup combination is therefore `typedivbfix='linde'`,
+while preserving CFL 0.4 and the original small-value floors.
+
+The ready-to-run level-8, `4 t_cc` (`time_max=11.6`) production copies are:
+
+- `MHD3A_l8t4cc_linde.par` — no thermal conduction;
+- `MHD3Ai_l8t4cc_linde.par` — isotropic thermal conduction (`tc_k_perp=tc_k_para`);
+- `MHD3Aa_l8t4cc_linde.par` — anisotropic thermal conduction (`tc_k_perp` small).
+
+They write directly to `$VSC_SCRATCH` and should be run with `job_l8.slurm`.
+Capacity on wice is usually fragmented, so check it before choosing resources:
 
 ```bash
-sbatch --nodes=2 --ntasks-per-node=72 --time=12:00:00 \
-  job_run.slurm MHD3A.par
+# nodes with at least 8 currently idle cores in batch_icelake_long
+sinfo -M wice -p batch_icelake_long -h -o '%n %T %C' | \
+  awk '$2~/mixed|idle/{split($3,c,"/"); if(c[2]>=8)n++} END{print n+0}'
+
+# hugemem node state; it has 72 cores and about 8 TB memory
+sinfo -M wice -p hugemem -o '%N %T %C'
 ```
+
+If `hugemem` is idle, three concurrent 24-rank jobs exactly use its 72 cores:
+
+```bash
+sbatch -p hugemem --nodes=1 --ntasks-per-node=24 \
+  job_l8.slurm MHD3A_l8t4cc_linde.par
+sbatch -p hugemem --nodes=1 --ntasks-per-node=24 \
+  job_l8.slurm MHD3Ai_l8t4cc_linde.par
+sbatch -p hugemem --nodes=1 --ntasks-per-node=24 \
+  job_l8.slurm MHD3Aa_l8t4cc_linde.par
+```
+
+If using `batch_icelake_long` instead, the script default is 10 nodes × 8 cores
+(80 ranks) per run with a two-day limit. Do not request full 72-core nodes unless
+the queue actually has idle full nodes; such requests can wait for days.
+
+The jobs may hit the two-day walltime. Restart each from its latest `.dat`
+snapshot by adding `-resume`:
+
+```bash
+sbatch -p hugemem --nodes=1 --ntasks-per-node=24 \
+  job_l8.slurm MHD3A_l8t4cc_linde.par -resume
+```
+
+Use the matching par file for each run. `-resume` makes AMRVAC find the latest
+snapshot under that par file's `base_filename` prefix and continue from it.
 
 Important production caveats:
 
-- The suite pars in `mhd/Fl10/` are still the original level-8, `t=18`
-  production targets with CT. Do not launch them unchanged until the solver
-  gate in section 4 has been evaluated.
+- Do not launch the original `MHD3A.par`, `MHD3Ai.par`, or `MHD3Aa.par`
+  unchanged: they target `t=18` and still use CT.
 - `max_blocks=2000` is deliberate. In this AMRVAC version several startup
   arrays scale as `max_blocks × n_ranks`; `100000` with hundreds of ranks
   OOM-kills a 243 GB wice node before the first timestep.
-- wice has at most **72 tasks per node**.
-- For large output, use `$VSC_SCRATCH` rather than `$VSC_DATA` because scratch
-  has parallel IO. Scratch is wiped after 21 days, so copy back anything you
-  want to keep.
-- Check quota with `myquota` (`$VSC_DATA` is 75 GB).
+- wice has at most **72 tasks per node** on standard nodes.
+- Scratch is wiped after 21 days, so copy back anything you want to keep.
+- Check quota with `myquota` (`$VSC_DATA` is 75 GB; scratch was 500 GB when
+  validated).
 - Slurm command-line resource flags override `#SBATCH` lines in the script.
   Verify important jobs after submission, especially if pasted through the
   browser shell:
