@@ -1,22 +1,22 @@
 #!/bin/bash -l
 #SBATCH --job-name=cc_l8p
-#SBATCH -t 12:00:00
-#SBATCH --partition=batch_icelake_long
+#SBATCH -t 2-00:00:00
+#SBATCH --partition=batch_sapphirerapids_long
 #SBATCH --cluster=wice
-#SBATCH --ntasks=288
-#SBATCH --spread-job
+#SBATCH --nodes=5
+#SBATCH --ntasks-per-node=96
 #SBATCH --mail-type=FAIL,BEGIN,END
 #SBATCH --mail-user=hugofcamba@gmail.com
 #SBATCH -A lp_edu_amrvac
 
 # Resolution-8 tracer-mass-flux-patched production job. Pass the par file:
 #   sbatch job_l8_patch.slurm MHD3A_l8t4cc_linde_patch.par
-# The default 288-rank layout is flexible about node placement so Slurm can
-# use fragmented free cores. Batch nodes enforce about 3.4 GB memory per
-# allocated CPU; too few ranks can be killed as the level-8 AMR mesh grows.
-# The 12-hour default is deliberate: it backfills much sooner than multi-day
-# jobs and can be continued with -resume. Command-line sbatch resource flags
-# override the defaults.
+# The default 5 x 96 layout uses Sapphire Rapids nodes. That is the current
+# best capacity/memory compromise: 480 MPI ranks and about 1.2 TB of memory
+# allocation per run. Ice Lake batch nodes only allow about 3.4 GB per CPU
+# and were too fragmented to start memory-safe jobs soon. Command-line sbatch
+# resource flags override the defaults; use the same resources with -resume
+# after a walltime interruption.
 
 PAR="$1"
 if [ -z "$PAR" ]; then
