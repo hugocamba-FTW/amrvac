@@ -56,9 +56,14 @@ Do not treat results from another AMRVAC commit as replicated results.
 - **`$HOME/amrvac`**: the AMRVAC source checkout. This is a git repo and must
   remain at the pinned commit.
 - **partition**: a Slurm queue. Relevant ones here are `batch`,
-  `batch_icelake_long`, `interactive`, and `hugemem`.
+  `batch_icelake_long`, `batch_sapphirerapids_long`, `interactive`,
+  `bigmem`, and `hugemem`.
 - **hugemem node**: a wice node with 72 cores and about 8 TB memory. It is
   useful for level-8 AMR because memory demand is high.
+- **Ice Lake batch node**: 72 cores, with only about 3.4 GB memory
+  available per allocated CPU.
+- **Sapphire Rapids batch node**: 96 cores, with about 2.5 GB memory
+  available per allocated CPU.
 
 ## 2. Open the correct shell
 
@@ -360,6 +365,72 @@ sbatch job_l8.slurm MHD3Ai_l8t4cc_linde.par
 sbatch job_l8.slurm MHD3Aa_l8t4cc_linde.par
 ```
 
+
+## 11A. Patched production variant
+
+A second production family uses the HLLD tracer-mass-flux patch. Its input
+files end in `_linde_patch.par` and enable:
+
+```fortran
+mhd_tracer_massflux_fix = .true.
+```
+
+Do not run those files with an unpatched executable. The patched workflow uses
+a separate source checkout `$HOME/amrvac_patch` and run directory
+`$VSC_DATA/coldclouds_mhd_patch` so it cannot overwrite the unpatched runs.
+Build it with:
+
+```bash
+cd $VSC_DATA/coldclouds_mhd_patch
+sbatch job_build_patch.slurm
+```
+
+The patched binary was validated by level-4 smoke tests on both Ice Lake and
+Sapphire Rapids before production submission.
+
+The submitted hybrid capacity layout on 2026-12-06 was memory-weighted by run:
+
+```bash
+cd $VSC_DATA/coldclouds_mhd_patch
+
+sbatch --spread-job --partition=batch_icelake_long \
+  --time=12:00:00 --ntasks=480 --job-name=cc_l8p_ai \
+  job_l8_patch.slurm MHD3Ai_l8t4cc_linde_patch.par
+
+sbatch --spread-job --partition=batch_icelake_long \
+  --time=12:00:00 --ntasks=384 --job-name=cc_l8p_aa \
+  job_l8_patch.slurm MHD3Aa_l8t4cc_linde_patch.par
+
+sbatch --spread-job --partition=batch_sapphirerapids_long \
+  --time=12:00:00 --ntasks=480 --job-name=cc_l8p_a \
+  job_l8_patch.slurm MHD3A_l8t4cc_linde_patch.par
+```
+
+Why this layout:
+
+- `MHD3Ai` is the highest-memory case, so it receives 480 Ice Lake tasks
+  (about 3.4 GB per allocated CPU, about 1.63 TB total memory allocation).
+- `MHD3Aa` receives 384 Ice Lake tasks (about 1.31 TB total).
+- `MHD3A` is the lowest-memory case and uses 480 Sapphire Rapids tasks
+  (about 2.5 GB per allocated CPU, about 1.20 TB total).
+- `--spread-job` lets Slurm use fragmented idle cores instead of waiting for
+  completely empty nodes.
+- The twelve-hour segment improves backfill. At 384-480 ranks the run may
+  finish within that segment; otherwise continue with `-resume` using the
+  same resources.
+
+These jobs may still queue because the cluster is heavily reserved. Check
+`StartTime` and state with:
+
+```bash
+for j in <jobid1> <jobid2> <jobid3>; do
+  scontrol -M wice show job $j | grep -E 'JobState|StartTime|NumTasks'
+done
+```
+
+Do not submit both a patched and unpatched job with the same `base_filename`.
+The patched files write to separate prefixes ending in `_linde_patch`.
+
 ## 12. Monitor whether the jobs are really running
 
 Queue state:
@@ -602,10 +673,10 @@ Then check that exact directory.
 ## 19. Current known caveat: HLLD tracer flux
 
 The parallel 2.5D investigation found that upstream HLLD tracer handling can
-produce severe `trc1/rho` overshoots and tracer-driven over-refinement. A
-validated optional patch exists in that line of work, but adoption was deferred.
-The production jobs described here use unpatched upstream AMRVAC unless the
-patch is explicitly applied and the par files are updated.
+produce severe `trc1/rho` overshoots and tracer-driven over-refinement. There
+are now two production families: the original unpatched runs and the additional
+`_linde_patch` runs using `mhd_tracer_massflux_fix=.true.`. Keep their outputs
+and interpretations separate.
 
 Consequences:
 
