@@ -1,5 +1,5 @@
  &filelist
-   base_filename = '/scratch/leuven/398/vsc39804/MHD3Ai_l8t4cc_linde_patch/MHD3Ai_l8t4cc_linde_patch'
+   base_filename = '/scratch/leuven/398/vsc39804/MHD3Ai_l8p/MHD3Ai_l8p'
    autoconvert   = .true.
    convert_type  = 'vtuBCCmpi'
    saveprim      = .true.

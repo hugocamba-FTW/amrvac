@@ -429,7 +429,43 @@ done
 ```
 
 Do not submit both a patched and unpatched job with the same `base_filename`.
-The patched files write to separate prefixes ending in `_linde_patch`.
+The patched parameter files write to separate short prefixes ending in `_l8p`.
+Do not lengthen those prefixes: AMRVAC's parallel VTU conversion uses a
+fixed-length internal filename buffer, and the earlier `_l8t4cc_linde_patch`
+prefixes were long enough to make startup fail with `Fortran runtime error:
+End of record` in `mod_convert_files.f`.
+
+### Restarting the unpatched walltime-limited runs
+
+The first unpatched hugemem production segment reached its two-day walltime on
+2026-12-08. Valid `.dat` snapshots existed and the runs could be resumed with a
+different MPI rank count. Because hugemem was occupied and ordinary batch cores
+were too fragmented/memory-limited, the memory-heavy conduction restarts were
+moved to bigmem with `vsc/job_l8_spread.slurm`:
+
+```bash
+cd $VSC_DATA/coldclouds_mhd
+
+sbatch --spread-job --partition=bigmem \
+  --time=12:00:00 --ntasks=56 --job-name=cc_l8u_ai \
+  job_l8_spread.slurm MHD3Ai_l8t4cc_linde.par -resume
+
+sbatch --spread-job --partition=bigmem \
+  --time=12:00:00 --ntasks=44 --job-name=cc_l8u_aa \
+  job_l8_spread.slurm MHD3Aa_l8t4cc_linde.par -resume
+```
+
+The rank counts are memory-driven, not arbitrary. At the first walltime the
+measured maximum per-rank RSS in the original 24-rank jobs was about 54 GB for
+`MHD3Ai`, 45 GB for `MHD3Aa`, and 27 GB for `MHD3A`. Bigmem provides about
+28 GB per allocated CPU, so the two conduction runs need substantially more
+ranks than the original 24. The 56/44 split used all approximately 100 then-free
+bigmem cores. `MHD3A` was queued separately on `batch_icelake_long` with 264
+spread tasks because ordinary Ice Lake memory is only about 3.4 GB per CPU.
+
+Do not try to squeeze all three unpatched runs into 100 bigmem cores. Their
+combined measured memory footprint at the first walltime was already about
+3 TB, above the roughly 2.8 TB memory ceiling represented by 100 bigmem CPUs.
 
 ## 12. Monitor whether the jobs are really running
 
