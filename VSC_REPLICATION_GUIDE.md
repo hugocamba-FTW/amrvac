@@ -467,6 +467,14 @@ Do not try to squeeze all three unpatched runs into 100 bigmem cores. Their
 combined measured memory footprint at the first walltime was already about
 3 TB, above the roughly 2.8 TB memory ceiling represented by 100 bigmem CPUs.
 
+A later hugemem restart showed a second restart constraint: `MHD3Ai` exceeded
+`max_blocks=2000` per rank when restarted with only 24 ranks because it had
+more than 48,000 active grid blocks. The physics-neutral workaround is
+`mhd/Fl10/MHD3Ai_l8t4cc_linde_mb3000.par`, which keeps the same output prefix
+but raises the allocation cap to `max_blocks=3000`. Use it only for memory-rich
+hugemem restarts; do not use larger block caps on ordinary batch nodes without
+checking memory.
+
 ## 12. Monitor whether the jobs are really running
 
 Queue state:
